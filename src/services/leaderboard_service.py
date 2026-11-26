@@ -32,12 +32,11 @@ def validate_values(values: dict, fields_schema: dict):
                         detail=f"Field '{field_name}' must be number",
                     )
 
-            elif expected_type == "string":
-                if not isinstance(actual_value, str):
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f"Field '{field_name}' must be string",
-                    )
+            elif expected_type == "string" and not isinstance(actual_value, str):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Field '{field_name}' must be string",
+                )
 
 
 async def recalculate_ranks(
@@ -254,12 +253,15 @@ async def update_leaderboard(
                 detail=f"fields_schema must contain current sort_field '{current_sort_field}'",
             )
 
-    if new_fields_schema is not None and new_sort_field is not None:
-        if new_sort_field not in new_fields_schema:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"new sort_field '{new_sort_field}' must be in new fields_schema",
-            )
+    if (
+        new_fields_schema is not None
+        and new_sort_field is not None
+        and new_sort_field not in new_fields_schema
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"new sort_field '{new_sort_field}' must be in new fields_schema",
+        )
 
     for field, value in update_data.items():
         if value is not None:

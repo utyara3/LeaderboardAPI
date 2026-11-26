@@ -1,100 +1,140 @@
+import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import HTTPException, status
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.auth.utils import (
     create_access_token,
     create_refresh_token,
+    decode_token,
+    hash_password,
+    verify_password,
     verify_refresh_token,
 )
 from src.core.config import settings
+from src.core.exceptions import (
+    DuplicateResourceError,
+    EntityNotFoundError,
+    InvalidCredentialsError,
+    InvalidPasswordError,
+    InvalidRefreshTokenError,
+    TokenError,
+)
 from src.models.refresh_token import RefreshToken
 from src.models.user import User
+from src.repositories.refresh_token import RefreshTokenRepository
+from src.repositories.user import UserRepository
+from src.schemas.user import TokenResponse, UserCreate, UserResponse
 
 
-async def login_token(db: AsyncSession, user: User) -> dict:
-    access_token = create_access_token(data={"sub": str(user.id)})
-    plain_refresh, hashed_refresh = create_refresh_token()
+class AuthService:
+    def __init__(
+        self,
+        db: AsyncSession,
+        users: UserRepository,
+        refresh_tokens: RefreshTokenRepository,
+    ) -> None:
+        self.db = db
+        self.users = users
+        self.refresh_tokens = refresh_tokens
 
-    expires_at = datetime.now(UTC) + timedelta(
-        days=settings.REFRESH_TOKEN_EXPIRE_DAYS
-    )
+    async def _issue_tokens(
+        self, user: User, *, include_user: bool = False
+    ) -> TokenResponse:
+        access_token = create_access_token(data={"sub": str(user.id)})
+        plain_refresh, hashed_refresh = create_refresh_token()
 
-    db_token = RefreshToken(
-        user_id=user.id, token_hash=hashed_refresh, expires_at=expires_at
-    )
+        expires_at = datetime.now(UTC) + timedelta(
+            days=settings.REFRESH_TOKEN_EXPIRE_DAYS
+        )
+        self.refresh_tokens.add(
+            RefreshToken(
+                user_id=user.id, token_hash=hashed_refresh, expires_at=expires_at
+            )
+        )
+        await self.db.commit()
 
-    db.add(db_token)
-    await db.commit()
-
-    return {
-        "access_token": access_token,
-        "refresh_token": plain_refresh,
-        "token_type": "bearer",
-    }
-
-
-async def refresh_acces_token(db: AsyncSession, refresh_token: str) -> dict:
-    res = await db.execute(
-        select(RefreshToken)
-        .where(RefreshToken.revoked == False)
-        .where(RefreshToken.expires_at > datetime.now(UTC))
-    )
-    tokens = res.scalars().all()
-
-    valid_token = None
-    for token in tokens:
-        if verify_refresh_token(refresh_token, token.token_hash):
-            valid_token = token
-            break
-
-    if not valid_token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired refresh_token",
+        return TokenResponse(
+            access_token=access_token,
+            refresh_token=plain_refresh,
+            token_type="bearer",
+            user=UserResponse.model_validate(user) if include_user else None,
         )
 
-    res = await db.execute(select(User).where(User.id == valid_token.user_id))
-    user = res.scalar_one_or_none()
+    async def register(self, user_data: UserCreate) -> TokenResponse:
+        if await self.users.get_by_email(user_data.email):
+            raise DuplicateResourceError(
+                "Account with this email is already exists"
+            )
 
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found"
+        if await self.users.get_by_username(user_data.username):
+            raise DuplicateResourceError(
+                "Account with this username is already exists"
+            )
+
+        user = self.users.add(
+            User(
+                username=user_data.username,
+                email=user_data.email,
+                hashed_password=hash_password(user_data.password),
+            )
+        )
+        await self.db.commit()
+        await self.db.refresh(user)
+
+        return await self._issue_tokens(user, include_user=True)
+
+    async def login(self, username: str, password: str) -> TokenResponse:
+        user = await self.users.get_by_username(username)
+
+        if not user:
+            raise InvalidCredentialsError()
+
+        if not verify_password(password, user.hashed_password):
+            raise InvalidPasswordError()
+
+        return await self._issue_tokens(user, include_user=True)
+
+    async def refresh(self, refresh_token: str) -> TokenResponse:
+        tokens = await self.refresh_tokens.list_active(only_valid=True)
+        valid_token = next(
+            (
+                token
+                for token in tokens
+                if verify_refresh_token(refresh_token, token.token_hash)
+            ),
+            None,
         )
 
-    valid_token.revoked = True
+        if not valid_token:
+            raise TokenError()
 
-    new_access_token = create_access_token(data={"sub": str(user.id)})
-    new_plain_refresh, new_hashed_refresh = create_refresh_token()
+        user = await self.users.get_by_id(valid_token.user_id)
 
-    new_expires_at = datetime.now(UTC) + timedelta(
-        days=settings.REFRESH_TOKEN_EXPIRE_DAYS
-    )
+        if not user:
+            raise TokenError("User not found")
 
-    new_db_token = RefreshToken(
-        user_id=user.id, token_hash=new_hashed_refresh, expires_at=new_expires_at
-    )
+        self.refresh_tokens.revoke(valid_token)
+        return await self._issue_tokens(user)
 
-    db.add(new_db_token)
-    await db.commit()
+    async def logout(self, refresh_token: str) -> dict[str, str]:
+        for token in await self.refresh_tokens.list_active():
+            if verify_refresh_token(refresh_token, token.token_hash):
+                self.refresh_tokens.revoke(token)
+                await self.db.commit()
+                return {"message": "Logged out successfully"}
 
-    return {
-        "access_token": new_access_token,
-        "refresh_token": new_plain_refresh,
-        "token_type": "bearer",
-    }
+        raise InvalidRefreshTokenError()
 
+    async def get_current_user(self, token: str) -> UserResponse:
+        payload = decode_token(token)
 
-async def logout(db: AsyncSession, refresh_token: str) -> bool:
-    res = await db.execute(select(RefreshToken).where(RefreshToken.revoked == False))
-    tokens = res.scalars().all()
+        if not payload:
+            raise TokenError("Token is invalid.")
 
-    for token in tokens:
-        if verify_refresh_token(refresh_token, token.token_hash):
-            token.revoked = True
-            await db.commit()
-            return True
+        user = await self.users.get_by_id(uuid.UUID(payload["sub"]))
 
-    return False
+        if user is None:
+            raise EntityNotFoundError("User not found.")
+
+        return UserResponse.model_validate(user)

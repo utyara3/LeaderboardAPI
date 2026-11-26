@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse
@@ -42,7 +43,7 @@ async def leaderboard_page(slug: str):
 
 
 @app.get("/health")
-async def health(db: AsyncSession = Depends(get_db)):
+async def health(db: Annotated[AsyncSession, Depends(get_db)]):
     res = await db.execute(text("SELECT 1"))
 
     return {"status": "healthy", "database": "connected", "result": res.scalar()}

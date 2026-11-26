@@ -41,7 +41,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return response
 
     def _get_limit_for_path(self, path: str, method: str) -> tuple[int, int]:
-        if path.startswith("/auth/login") or path.startswith("/auth/register"):
+        if path.startswith(("/auth/login", "/auth/register")):
             return settings.RATE_LIMIT_AUTH_REQUESTS, settings.RATE_LIMIT_WINDOW_SECONDS
 
         if "/submit" in path:
