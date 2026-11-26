@@ -1,13 +1,11 @@
-from sqlalchemy import select, text, func
-
-from fastapi import HTTPException, status
-
+import uuid
 from collections.abc import Sequence
 
-from src.core.database import AsyncSession
-from src.models import User, Leaderboard, LeaderboardEntry
+from fastapi import HTTPException, status
+from sqlalchemy import func, select, text
 
-import uuid
+from src.core.database import AsyncSession
+from src.models import Leaderboard, LeaderboardEntry, User
 
 
 def validate_values(values: dict, fields_schema: dict):

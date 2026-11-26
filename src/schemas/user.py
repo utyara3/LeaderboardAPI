@@ -1,8 +1,7 @@
-from pydantic import BaseModel, ConfigDict, Field, EmailStr, field_validator
-
+import uuid
 from datetime import datetime
 
-import uuid
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class UserCreate(BaseModel):

@@ -1,10 +1,8 @@
-from pydantic import BaseModel, ConfigDict, Field
-
-from datetime import datetime
-
-from typing import Literal, Optional
-
 import uuid
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class LeaderboardCreate(BaseModel):
@@ -16,10 +14,10 @@ class LeaderboardCreate(BaseModel):
 
 
 class LeaderboardUpdate(BaseModel):
-    name: Optional[str]
-    fields_schema: Optional[dict]
-    sort_field: Optional[str]
-    sort_order: Optional[Literal["asc", "desc"]]
+    name: str | None
+    fields_schema: dict | None
+    sort_field: str | None
+    sort_order: Literal["asc", "desc"] | None
 
 
 class LeaderboardResponse(BaseModel):

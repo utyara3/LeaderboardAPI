@@ -1,20 +1,19 @@
 # tests/conftest.py
 
 from pathlib import Path
+
 from dotenv import load_dotenv
 
 env_path = Path(__file__).parent.parent / ".env"
 load_dotenv(env_path)
 
-import pytest
 import pytest_asyncio
-from httpx import AsyncClient, ASGITransport
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool  # ← ДОБАВЬ ЭТО
 
+from src.core.database import Base, get_db
 from src.main import app
-from src.core.database import get_db, Base
-from src.core.config import settings
 
 # Отключаем middleware для тестов
 app.user_middleware.clear()

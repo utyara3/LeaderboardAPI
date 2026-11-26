@@ -1,11 +1,10 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-
 from sqlalchemy import select
 
+from src.auth.utils import decode_token
 from src.core.database import AsyncSession, get_db
 from src.models.user import User
-from src.auth.utils import decode_token
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 

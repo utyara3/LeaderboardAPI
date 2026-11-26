@@ -1,10 +1,8 @@
-from pydantic import BaseModel, Field, ConfigDict
-
+import uuid
 from datetime import datetime
-
 from typing import Any
 
-import uuid
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class EntrySubmit(BaseModel):

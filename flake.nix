@@ -16,6 +16,7 @@
         packages = with pkgs; [
           python314
           uv
+          ruff
         ];
 
         env = {

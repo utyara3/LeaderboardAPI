@@ -1,28 +1,24 @@
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
-
-from datetime import datetime, timezone, timedelta
-
-from src.models.refresh_token import RefreshToken
-from src.models.user import User
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.auth.utils import (
     create_access_token,
     create_refresh_token,
     verify_refresh_token,
-    decode_token,
 )
-
 from src.core.config import settings
+from src.models.refresh_token import RefreshToken
+from src.models.user import User
 
 
 async def login_token(db: AsyncSession, user: User) -> dict:
     access_token = create_access_token(data={"sub": str(user.id)})
     plain_refresh, hashed_refresh = create_refresh_token()
 
-    expires_at = datetime.now(timezone.utc) + timedelta(
+    expires_at = datetime.now(UTC) + timedelta(
         days=settings.REFRESH_TOKEN_EXPIRE_DAYS
     )
 
@@ -44,7 +40,7 @@ async def refresh_acces_token(db: AsyncSession, refresh_token: str) -> dict:
     res = await db.execute(
         select(RefreshToken)
         .where(RefreshToken.revoked == False)
-        .where(RefreshToken.expires_at > datetime.now(timezone.utc))
+        .where(RefreshToken.expires_at > datetime.now(UTC))
     )
     tokens = res.scalars().all()
 
@@ -73,7 +69,7 @@ async def refresh_acces_token(db: AsyncSession, refresh_token: str) -> dict:
     new_access_token = create_access_token(data={"sub": str(user.id)})
     new_plain_refresh, new_hashed_refresh = create_refresh_token()
 
-    new_expires_at = datetime.now(timezone.utc) + timedelta(
+    new_expires_at = datetime.now(UTC) + timedelta(
         days=settings.REFRESH_TOKEN_EXPIRE_DAYS
     )
 

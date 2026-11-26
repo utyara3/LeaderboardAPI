@@ -1,21 +1,16 @@
-from fastapi import FastAPI, Depends
+from pathlib import Path
 
+from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pathlib import Path
-
-from src.core.database import get_db
-from src.core.redis import redis
-
 from src.api.auth import auth_router
 from src.api.leaderboards import lb_router
-
+from src.core.database import get_db
+from src.core.redis import redis
 from src.middleware.rate_limiter import RateLimitMiddleware
-
 
 app = FastAPI()
 

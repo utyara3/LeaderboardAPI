@@ -1,12 +1,10 @@
-from sqlalchemy import String, Boolean, ForeignKey, DateTime, func
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy.dialects.postgresql import UUID
-
+import uuid
 from datetime import datetime
-
 from typing import TYPE_CHECKING
 
-import uuid
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, func
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.core.database import Base
 
@@ -39,4 +37,4 @@ class RefreshToken(Base):
         DateTime, server_default=func.now(), nullable=False
     )
 
-    user: Mapped["User"] = relationship(back_populates="refresh_tokens")
+    user: Mapped[User] = relationship(back_populates="refresh_tokens")

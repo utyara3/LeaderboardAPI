@@ -1,10 +1,8 @@
-import bcrypt
-
 import secrets
+from datetime import UTC, datetime, timedelta
 
-from jose import jwt, JWTError
-
-from datetime import datetime, timedelta, timezone
+import bcrypt
+from jose import JWTError, jwt
 
 from src.core.config import settings
 
@@ -35,9 +33,9 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     to_encode = data.copy()
 
     if expires_delta:
-        expire = datetime.now(timezone.utc) + expires_delta
+        expire = datetime.now(UTC) + expires_delta
     else:
-        expire = datetime.now(timezone.utc) + timedelta(
+        expire = datetime.now(UTC) + timedelta(
             minutes=ACCESS_TOKEN_EXPIRE_MINUTES
         )
 

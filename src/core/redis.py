@@ -1,4 +1,5 @@
 from redis.asyncio import Redis
+
 from src.core.config import settings
 
 redis = Redis.from_url(
