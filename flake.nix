@@ -26,6 +26,8 @@
             pkgs.stdenv.cc.cc.lib
             pkgs.zlib
           ];
+
+          PYTHONDONTWRITEBYTECODE = "1";
         };
       };
     };
