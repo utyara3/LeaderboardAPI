@@ -1,10 +1,14 @@
+from typing import Annotated
+
 from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.auth.utils import decode_token
-from src.core.database import AsyncSession, get_db
+from src.core.database import get_db
 from src.models.user import User
+from src.schemas.query import LeaderboardTopQuery
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
@@ -30,3 +34,9 @@ async def get_current_user(
         )
 
     return user
+
+
+type DBDep = Annotated[AsyncSession, Depends(get_db)]
+type AuthDep = Annotated[User, Depends(get_current_user)]
+type LBTopQueryDep = Annotated[LeaderboardTopQuery, Depends()]
+type OAuth2PasswordRequestFormDep = Annotated[OAuth2PasswordRequestForm, Depends()]

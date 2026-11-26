@@ -7,12 +7,15 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.auth import auth_router
+from src.api.exception_handlers import register_exception_handlers
 from src.api.leaderboards import lb_router
 from src.core.database import get_db
 from src.core.redis import redis
 from src.middleware.rate_limiter import RateLimitMiddleware
 
 app = FastAPI()
+
+register_exception_handlers(app)
 
 app.include_router(auth_router)
 app.include_router(lb_router)

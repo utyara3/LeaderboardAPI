@@ -1,32 +1,24 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-
+from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 
-from src.core.database import get_db, AsyncSession
-
+from src.api.dependencies import AuthDep, DBDep, LBTopQueryDep
 from src.models.leaderboard import Leaderboard
-from src.models.user import User
-
+from src.schemas.entry import EntryResponse, EntrySubmit
 from src.schemas.leaderboard import (
-    LeaderboardResponse,
-    LeaderboardListResponse,
     LeaderboardCreate,
+    LeaderboardListResponse,
+    LeaderboardResponse,
     LeaderboardUpdate,
 )
-from src.schemas.entry import EntrySubmit, EntryResponse
-from src.schemas.query import LeaderboardTopQuery
-
-from src.auth.dependencies import get_current_user
-
 from src.services.leaderboard_service import (
     create_leaderboard,
-    submit_entry,
-    get_top_entries,
-    get_player_entry,
-    validate_values,
-    get_all_leaderboards,
-    update_leaderboard,
     delete_leaderboard,
+    get_all_leaderboards,
+    get_player_entry,
+    get_top_entries,
+    submit_entry,
+    update_leaderboard,
+    validate_values,
 )
 
 lb_router = APIRouter(prefix="/leaderboards", tags=["leaderboards"])
@@ -35,8 +27,8 @@ lb_router = APIRouter(prefix="/leaderboards", tags=["leaderboards"])
 @lb_router.post("/", response_model=LeaderboardResponse)
 async def create_leaderboard_route(
     lb_data: LeaderboardCreate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    current_user: AuthDep,
+    db: DBDep,
 ) -> LeaderboardResponse:
     lb = await create_leaderboard(
         db=db,
@@ -53,9 +45,9 @@ async def create_leaderboard_route(
 
 @lb_router.get("/", response_model=LeaderboardListResponse)
 async def get_all_leaderboards_route(
+    db: DBDep,
     limit: int = 10,
     offset: int = 0,
-    db: AsyncSession = Depends(get_db),
 ) -> LeaderboardListResponse:
     leaderboards, total = await get_all_leaderboards(db=db, limit=limit, offset=offset)
 
@@ -71,14 +63,14 @@ async def get_all_leaderboards_route(
 async def update_leaderboard_route(
     slug: str,
     update_data: LeaderboardUpdate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    current_user: AuthDep,
+    db: DBDep,
 ) -> LeaderboardResponse:
-    filteres_fields = {
+    filtered_fields = {
         k: v for k, v in update_data.model_dump().items() if v is not None
     }
     res = await update_leaderboard(
-        db=db, slug=slug, owner_id=current_user.id, **filteres_fields
+        db=db, slug=slug, owner_id=current_user.id, **filtered_fields
     )
 
     return LeaderboardResponse.model_validate(res)
@@ -86,7 +78,8 @@ async def update_leaderboard_route(
 
 @lb_router.get("/{slug}", response_model=LeaderboardResponse)
 async def get_leaderboard_by_slug(
-    slug: str, db: AsyncSession = Depends(get_db)
+    slug: str,
+    db: DBDep,
 ) -> LeaderboardResponse:
     res = await db.execute(select(Leaderboard).where(Leaderboard.slug == slug))
     lb = res.scalar_one_or_none()
@@ -104,8 +97,8 @@ async def get_leaderboard_by_slug(
 async def submit_record(
     slug: str,
     entry_data: EntrySubmit,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    current_user: AuthDep,
+    db: DBDep,
 ) -> EntryResponse:
     res = await db.execute(select(Leaderboard).where(Leaderboard.slug == slug))
     lb = res.scalar_one_or_none()
@@ -137,8 +130,8 @@ async def submit_record(
 @lb_router.get("/{slug}/top", response_model=list[EntryResponse])
 async def get_leaderboard_top(
     slug: str,
-    query: LeaderboardTopQuery = Depends(),
-    db: AsyncSession = Depends(get_db),
+    query: LBTopQueryDep,
+    db: DBDep,
 ) -> list[EntryResponse]:
     offset = (query.page - 1) * query.limit
     entries = await get_top_entries(db=db, slug=slug, limit=query.limit, offset=offset)
@@ -147,7 +140,9 @@ async def get_leaderboard_top(
 
 @lb_router.get("/{slug}/player/{player_id}", response_model=EntryResponse)
 async def get_player_by_id(
-    slug: str, player_id: str, db: AsyncSession = Depends(get_db)
+    slug: str,
+    player_id: str,
+    db: DBDep,
 ) -> EntryResponse:
     entry = await get_player_entry(db=db, slug=slug, player_id=player_id)
 
@@ -163,8 +158,8 @@ async def get_player_by_id(
 @lb_router.delete("/{slug}")
 async def delete_leaderboard_route(
     slug: str,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    current_user: AuthDep,
+    db: DBDep,
 ) -> dict:
     res = await delete_leaderboard(db=db, slug=slug, owner_id=current_user.id)
 
