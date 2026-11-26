@@ -12,9 +12,10 @@ services:
       - ./alembic.ini:/app/alembic.ini:ro
       - ./pyproject.toml:/app/pyproject.toml:ro
       - ./frontend:/app/frontend:ro
-      - pycache:/app/__pycache__
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     restart: unless-stopped
 
@@ -41,7 +42,7 @@ services:
     volumes:
       - redis_data:/data
     command:
-      redis-server --appendonly yes
+      redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
     healthcheck:
       test: ["CMD-SHELL", "redis-cli", "ping"]
       interval: 5s
@@ -62,6 +63,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    profiles:
+      - test
 
 volumes:
   pgdata:
