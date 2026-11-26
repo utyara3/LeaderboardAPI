@@ -1,24 +1,12 @@
-from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter
 
-from src.api.dependencies import AuthDep, DBDep, LBTopQueryDep
-from src.models.leaderboard import Leaderboard
+from src.api.dependencies import AuthDep, LBTopQueryDep, LeaderboardServiceDep
 from src.schemas.entry import EntryResponse, EntrySubmit
 from src.schemas.leaderboard import (
     LeaderboardCreate,
     LeaderboardListResponse,
     LeaderboardResponse,
     LeaderboardUpdate,
-)
-from src.services.leaderboard_service import (
-    create_leaderboard,
-    delete_leaderboard,
-    get_all_leaderboards,
-    get_player_entry,
-    get_top_entries,
-    submit_entry,
-    update_leaderboard,
-    validate_values,
 )
 
 lb_router = APIRouter(prefix="/leaderboards", tags=["leaderboards"])
@@ -28,10 +16,9 @@ lb_router = APIRouter(prefix="/leaderboards", tags=["leaderboards"])
 async def create_leaderboard_route(
     lb_data: LeaderboardCreate,
     current_user: AuthDep,
-    db: DBDep,
+    service: LeaderboardServiceDep,
 ) -> LeaderboardResponse:
-    lb = await create_leaderboard(
-        db=db,
+    return await service.create_leaderboard(
         slug=lb_data.slug,
         name=lb_data.name,
         owner_id=current_user.id,
@@ -40,19 +27,19 @@ async def create_leaderboard_route(
         sort_order=lb_data.sort_order,
     )
 
-    return LeaderboardResponse.model_validate(lb)
-
 
 @lb_router.get("/", response_model=LeaderboardListResponse)
 async def get_all_leaderboards_route(
-    db: DBDep,
+    service: LeaderboardServiceDep,
     limit: int = 10,
     offset: int = 0,
 ) -> LeaderboardListResponse:
-    leaderboards, total = await get_all_leaderboards(db=db, limit=limit, offset=offset)
+    leaderboards, total = await service.get_all_leaderboards(
+        limit=limit, offset=offset
+    )
 
     return LeaderboardListResponse(
-        items=[LeaderboardResponse.model_validate(lb) for lb in leaderboards],
+        items=leaderboards,
         total=total,
         limit=limit,
         offset=offset,
@@ -64,33 +51,19 @@ async def update_leaderboard_route(
     slug: str,
     update_data: LeaderboardUpdate,
     current_user: AuthDep,
-    db: DBDep,
+    service: LeaderboardServiceDep,
 ) -> LeaderboardResponse:
-    filtered_fields = {
-        k: v for k, v in update_data.model_dump().items() if v is not None
-    }
-    res = await update_leaderboard(
-        db=db, slug=slug, owner_id=current_user.id, **filtered_fields
+    return await service.update_leaderboard(
+        slug=slug, owner_id=current_user.id, update_data=update_data
     )
-
-    return LeaderboardResponse.model_validate(res)
 
 
 @lb_router.get("/{slug}", response_model=LeaderboardResponse)
 async def get_leaderboard_by_slug(
     slug: str,
-    db: DBDep,
+    service: LeaderboardServiceDep,
 ) -> LeaderboardResponse:
-    res = await db.execute(select(Leaderboard).where(Leaderboard.slug == slug))
-    lb = res.scalar_one_or_none()
-
-    if lb is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Leaderboard {slug} not found",
-        )
-
-    return LeaderboardResponse.model_validate(lb)
+    return await service.get_by_slug(slug)
 
 
 @lb_router.post("/{slug}/submit", response_model=EntryResponse)
@@ -98,69 +71,40 @@ async def submit_record(
     slug: str,
     entry_data: EntrySubmit,
     current_user: AuthDep,
-    db: DBDep,
+    service: LeaderboardServiceDep,
 ) -> EntryResponse:
-    res = await db.execute(select(Leaderboard).where(Leaderboard.slug == slug))
-    lb = res.scalar_one_or_none()
-
-    if lb is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Leaderboard {slug} not found.",
-        )
-
-    if lb.sort_field not in entry_data.values:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Required field '{lb.sort_field}' is missing",
-        )
-
-    validate_values(entry_data.values, lb.fields_schema)
-
-    entry = await submit_entry(
-        db=db,
-        lb=lb,
+    return await service.submit_entry(
+        slug=slug,
         player_id=entry_data.player_id,
         values=entry_data.values,
     )
-
-    return EntryResponse.model_validate(entry)
 
 
 @lb_router.get("/{slug}/top", response_model=list[EntryResponse])
 async def get_leaderboard_top(
     slug: str,
     query: LBTopQueryDep,
-    db: DBDep,
+    service: LeaderboardServiceDep,
 ) -> list[EntryResponse]:
     offset = (query.page - 1) * query.limit
-    entries = await get_top_entries(db=db, slug=slug, limit=query.limit, offset=offset)
-    return [EntryResponse.model_validate(e) for e in entries]
+    return await service.get_top_entries(
+        slug=slug, limit=query.limit, offset=offset
+    )
 
 
 @lb_router.get("/{slug}/player/{player_id}", response_model=EntryResponse)
 async def get_player_by_id(
     slug: str,
     player_id: str,
-    db: DBDep,
+    service: LeaderboardServiceDep,
 ) -> EntryResponse:
-    entry = await get_player_entry(db=db, slug=slug, player_id=player_id)
-
-    if entry is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Player {player_id} entry not found",
-        )
-
-    return EntryResponse.model_validate(entry)
+    return await service.get_player_entry(slug=slug, player_id=player_id)
 
 
 @lb_router.delete("/{slug}")
 async def delete_leaderboard_route(
     slug: str,
     current_user: AuthDep,
-    db: DBDep,
+    service: LeaderboardServiceDep,
 ) -> dict:
-    res = await delete_leaderboard(db=db, slug=slug, owner_id=current_user.id)
-
-    return {"status": res}
+    return {"status": await service.delete_leaderboard(slug, current_user.id)}
