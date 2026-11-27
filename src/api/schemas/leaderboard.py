@@ -14,10 +14,10 @@ class LeaderboardCreate(BaseModel):
 
 
 class LeaderboardUpdate(BaseModel):
-    name: str | None
-    fields_schema: dict | None
-    sort_field: str | None
-    sort_order: Literal["asc", "desc"] | None
+    name: str | None = None
+    fields_schema: dict | None = None
+    sort_field: str | None = None
+    sort_order: Literal["asc", "desc"] | None = None
 
 
 class LeaderboardResponse(BaseModel):
