@@ -55,7 +55,7 @@ class EntryRepository:
                     id,
                     RANK() OVER (
                         ORDER BY
-                            (values->:sort_field)::numeric {direction},
+                            (values->:sort_field)::numeric {direction} NULLS LAST,
                             created_at ASC
                     ) as new_rank
                 FROM entries
