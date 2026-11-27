@@ -1,3 +1,6 @@
+from httpx import AsyncClient
+
+
 async def test_login_wrong_password(client: AsyncClient):
     """Логин с неверным паролем"""
     await client.post(
