@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import Sequence
+from dataclasses import asdict
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -7,12 +8,19 @@ from src.core.exceptions import (
     DuplicateResourceError,
     EntityNotFoundError,
     ForbiddenError,
+    InvalidOwnerError,
     ValidationError,
 )
 from src.models import Leaderboard, LeaderboardEntry
 from src.repositories import EntryRepository, LeaderboardRepository, UserRepository
-from src.schemas.entry import EntryResponse
-from src.schemas.leaderboard import LeaderboardResponse, LeaderboardUpdate
+from src.services.dto import (
+    CreateLeaderboardData,
+    EntryData,
+    LeaderboardData,
+    LeaderboardPage,
+    SubmitEntryData,
+    UpdateLeaderboardData,
+)
 
 
 def validate_values(values: dict, fields_schema: dict) -> None:
@@ -50,6 +58,30 @@ class LeaderboardService:
         self.leaderboards = leaderboards
         self.entries = entries
 
+    @staticmethod
+    def _to_leaderboard_data(leaderboard: Leaderboard) -> LeaderboardData:
+        return LeaderboardData(
+            id=leaderboard.id,
+            slug=leaderboard.slug,
+            name=leaderboard.name,
+            owner_id=leaderboard.owner_id,
+            fields_schema=leaderboard.fields_schema,
+            sort_field=leaderboard.sort_field,
+            sort_order=leaderboard.sort_order,
+            created_at=leaderboard.created_at,
+        )
+
+    @staticmethod
+    def _to_entry_data(entry: LeaderboardEntry) -> EntryData:
+        return EntryData(
+            id=entry.id,
+            leaderboard_id=entry.leaderboard_id,
+            player_id=entry.player_id,
+            values=entry.values,
+            rank=entry.rank,
+            created_at=entry.created_at,
+        )
+
     async def _get_leaderboard(self, slug: str, detail: str) -> Leaderboard:
         lb = await self.leaderboards.get_by_slug(slug)
         if lb is None:
@@ -57,51 +89,44 @@ class LeaderboardService:
         return lb
 
     async def create_leaderboard(
-        self,
-        slug: str,
-        name: str,
-        owner_id: uuid.UUID,
-        fields_schema: dict,
-        sort_field: str,
-        sort_order: str,
-    ) -> LeaderboardResponse:
-        if sort_field not in fields_schema:
+        self, data: CreateLeaderboardData, owner_id: uuid.UUID
+    ) -> LeaderboardData:
+        if data.sort_field not in data.fields_schema:
             raise ValidationError(
-                f"Sort field '{sort_field}' must be in fields_schema"
+                f"Sort field '{data.sort_field}' must be in fields_schema"
             )
 
-        if await self.leaderboards.get_by_slug(slug):
+        if await self.leaderboards.get_by_slug(data.slug):
             raise DuplicateResourceError("Slug is already exists.")
 
         if await self.users.get_by_id(owner_id) is None:
-            raise EntityNotFoundError("User is not exists.", status_code=400)
+            raise InvalidOwnerError("User is not exists.")
 
         leaderboard = self.leaderboards.add(
             Leaderboard(
-                slug=slug,
-                name=name,
+                slug=data.slug,
+                name=data.name,
                 owner_id=owner_id,
-                fields_schema=fields_schema,
-                sort_field=sort_field,
-                sort_order=sort_order,
+                fields_schema=data.fields_schema,
+                sort_field=data.sort_field,
+                sort_order=data.sort_order,
             )
         )
         await self.db.commit()
         await self.db.refresh(leaderboard)
 
-        return LeaderboardResponse.model_validate(leaderboard)
+        return self._to_leaderboard_data(leaderboard)
 
-    async def submit_entry(
-        self, slug: str, player_id: str, values: dict
-    ) -> EntryResponse:
+    async def submit_entry(self, slug: str, data: SubmitEntryData) -> EntryData:
         lb = await self._get_leaderboard(slug, f"Leaderboard {slug} not found.")
+        values = data.values
 
         if lb.sort_field not in values:
             raise ValidationError(f"Required field '{lb.sort_field}' is missing")
 
         validate_values(values, lb.fields_schema)
 
-        user_entry = await self.entries.get_by_player(lb.id, player_id)
+        user_entry = await self.entries.get_by_player(lb.id, data.player_id)
 
         if user_entry:
             current_score = user_entry.values.get(lb.sort_field)
@@ -115,11 +140,11 @@ class LeaderboardService:
 
             if lb.sort_order == "asc":
                 if new_score >= current_score:
-                    return EntryResponse.model_validate(user_entry)
+                    return self._to_entry_data(user_entry)
 
             else:
                 if new_score <= current_score:
-                    return EntryResponse.model_validate(user_entry)
+                    return self._to_entry_data(user_entry)
 
             user_entry.values = values
 
@@ -127,7 +152,7 @@ class LeaderboardService:
             user_entry = self.entries.add(
                 LeaderboardEntry(
                     leaderboard_id=lb.id,
-                    player_id=player_id,
+                    player_id=data.player_id,
                     values=values,
                     rank=None,
                 )
@@ -143,60 +168,65 @@ class LeaderboardService:
         await self.db.commit()
         await self.db.refresh(user_entry)
 
-        return EntryResponse.model_validate(user_entry)
+        return self._to_entry_data(user_entry)
 
     async def get_top_entries(
         self, slug: str, limit: int, offset: int
-    ) -> Sequence[EntryResponse]:
+    ) -> Sequence[EntryData]:
         lb = await self._get_leaderboard(slug, f"Leaderboard {slug} not found")
 
         entries = await self.entries.list_top(lb.id, limit, offset)
-        return [EntryResponse.model_validate(entry) for entry in entries]
+        return [self._to_entry_data(entry) for entry in entries]
 
-    async def get_player_entry(self, slug: str, player_id: str) -> EntryResponse:
+    async def get_player_entry(self, slug: str, player_id: str) -> EntryData:
         lb = await self._get_leaderboard(slug, f"Leaderboard {slug} not found")
 
         entry = await self.entries.get_by_player(lb.id, player_id)
         if entry is None:
             raise EntityNotFoundError(f"Player {player_id} entry not found")
 
-        return EntryResponse.model_validate(entry)
+        return self._to_entry_data(entry)
 
     async def get_all_leaderboards(
         self, limit: int = 10, offset: int = 0
-    ) -> tuple[Sequence[LeaderboardResponse], int]:
+    ) -> LeaderboardPage:
         leaderboards = await self.leaderboards.list(limit, offset)
         total = await self.leaderboards.count()
 
-        return [LeaderboardResponse.model_validate(lb) for lb in leaderboards], total
+        return LeaderboardPage(
+            items=[self._to_leaderboard_data(lb) for lb in leaderboards],
+            total=total,
+        )
 
-    async def get_by_slug(self, slug: str) -> LeaderboardResponse:
+    async def get_by_slug(self, slug: str) -> LeaderboardData:
         lb = await self._get_leaderboard(slug, f"Leaderboard {slug} not found")
-        return LeaderboardResponse.model_validate(lb)
+        return self._to_leaderboard_data(lb)
 
     async def update_leaderboard(
-        self, slug: str, owner_id: uuid.UUID, update_data: LeaderboardUpdate
-    ) -> LeaderboardResponse:
-        data = update_data.model_dump(exclude_none=True)
+        self, slug: str, owner_id: uuid.UUID, data: UpdateLeaderboardData
+    ) -> LeaderboardData:
+        updates = {
+            field: value
+            for field, value in asdict(data).items()
+            if value is not None
+        }
         lb = await self._get_leaderboard(slug, f"Leaderboard {slug} not found")
 
         if lb.owner_id != owner_id:
             raise ForbiddenError()
 
-        new_sort_field = data.get("sort_field", None)
+        new_sort_field = updates.get("sort_field")
         if new_sort_field is not None:
-            current_schema = lb.fields_schema
-            if new_sort_field not in current_schema:
+            if new_sort_field not in lb.fields_schema:
                 raise ValidationError(
                     f"sort_field '{new_sort_field}' must be in fields_schema"
                 )
 
-        new_fields_schema = data.get("fields_schema", None)
+        new_fields_schema = updates.get("fields_schema")
         if new_fields_schema is not None:
-            current_sort_field = lb.sort_field
-            if current_sort_field not in new_fields_schema:
+            if lb.sort_field not in new_fields_schema:
                 raise ValidationError(
-                    f"fields_schema must contain current sort_field '{current_sort_field}'"
+                    f"fields_schema must contain current sort_field '{lb.sort_field}'"
                 )
 
         if (
@@ -208,28 +238,25 @@ class LeaderboardService:
                 f"new sort_field '{new_sort_field}' must be in new fields_schema"
             )
 
-        for field, value in data.items():
-            if value is not None:
-                setattr(lb, field, value)
+        for field, value in updates.items():
+            setattr(lb, field, value)
 
-        need_recalc = (data.get("sort_field", None) is not None) or (
-            data.get("sort_order", None) is not None
-        )
+        need_recalc = "sort_field" in updates or "sort_order" in updates
 
         if need_recalc:
             await self.entries.recalculate_ranks(
                 leaderboard_id=lb.id,
-                sort_field=data.get("sort_field") or lb.sort_field,
-                sort_order=data.get("sort_order") or lb.sort_order,
+                sort_field=updates.get("sort_field") or lb.sort_field,
+                sort_order=updates.get("sort_order") or lb.sort_order,
             )
 
         await self.leaderboards.save(lb)
         await self.db.commit()
         await self.db.refresh(lb)
 
-        return LeaderboardResponse.model_validate(lb)
+        return self._to_leaderboard_data(lb)
 
-    async def delete_leaderboard(self, slug: str, owner_id: uuid.UUID) -> bool:
+    async def delete_leaderboard(self, slug: str, owner_id: uuid.UUID) -> None:
         lb = await self._get_leaderboard(slug, f"Leaderboard {slug} not found")
 
         if lb.owner_id != owner_id:
@@ -237,5 +264,3 @@ class LeaderboardService:
 
         await self.leaderboards.delete(lb)
         await self.db.commit()
-
-        return True

@@ -4,6 +4,9 @@ from fastapi import Depends
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.api.mappers import user_data_to_response
+from src.api.schemas.query import LeaderboardTopQuery
+from src.api.schemas.user import UserResponse
 from src.core.database import get_db
 from src.repositories import (
     EntryRepository,
@@ -11,8 +14,6 @@ from src.repositories import (
     RefreshTokenRepository,
     UserRepository,
 )
-from src.schemas.query import LeaderboardTopQuery
-from src.schemas.user import UserResponse
 from src.services import AuthService, LeaderboardService
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
@@ -50,7 +51,7 @@ async def get_current_user(
     token: Annotated[str, Depends(oauth2_scheme)],
     service: AuthServiceDep,
 ) -> UserResponse:
-    return await service.get_current_user(token)
+    return user_data_to_response(await service.get_current_user(token))
 
 
 type AuthDep = Annotated[UserResponse, Depends(get_current_user)]

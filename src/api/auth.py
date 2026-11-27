@@ -5,7 +5,11 @@ from src.api.dependencies import (
     AuthServiceDep,
     OAuth2PasswordRequestFormDep,
 )
-from src.schemas.user import TokenResponse, UserCreate, UserResponse
+from src.api.mappers import (
+    token_pair_to_response,
+    user_create_to_dto,
+)
+from src.api.schemas.user import TokenResponse, UserCreate, UserResponse
 
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -15,7 +19,9 @@ async def register(
     user_data: UserCreate,
     service: AuthServiceDep,
 ) -> TokenResponse:
-    return await service.register(user_data)
+    return token_pair_to_response(
+        await service.register(user_create_to_dto(user_data))
+    )
 
 
 @auth_router.post("/login", response_model=TokenResponse)
@@ -23,7 +29,9 @@ async def login(
     form_data: OAuth2PasswordRequestFormDep,
     service: AuthServiceDep,
 ) -> TokenResponse:
-    return await service.login(form_data.username, form_data.password)
+    return token_pair_to_response(
+        await service.login(form_data.username, form_data.password)
+    )
 
 
 @auth_router.post("/refresh", response_model=TokenResponse)
@@ -31,15 +39,16 @@ async def refresh_token(
     refresh_token: str,
     service: AuthServiceDep,
 ) -> TokenResponse:
-    return await service.refresh(refresh_token)
+    return token_pair_to_response(await service.refresh(refresh_token))
 
 
 @auth_router.post("/logout")
 async def logout_route(
     refresh_token: str,
     service: AuthServiceDep,
-) -> dict:
-    return await service.logout(refresh_token)
+) -> dict[str, str]:
+    await service.logout(refresh_token)
+    return {"message": "Logged out successfully"}
 
 
 @auth_router.get("/me", response_model=UserResponse)

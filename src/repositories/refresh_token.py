@@ -1,5 +1,3 @@
-"""Data access for refresh tokens."""
-
 from collections.abc import Sequence
 from datetime import UTC, datetime
 

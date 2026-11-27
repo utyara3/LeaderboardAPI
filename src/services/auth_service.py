@@ -24,7 +24,7 @@ from src.models.refresh_token import RefreshToken
 from src.models.user import User
 from src.repositories.refresh_token import RefreshTokenRepository
 from src.repositories.user import UserRepository
-from src.schemas.user import TokenResponse, UserCreate, UserResponse
+from src.services.dto import RegisterUserData, TokenPair, UserData
 
 
 class AuthService:
@@ -38,9 +38,18 @@ class AuthService:
         self.users = users
         self.refresh_tokens = refresh_tokens
 
+    @staticmethod
+    def _to_user_data(user: User) -> UserData:
+        return UserData(
+            id=user.id,
+            email=user.email,
+            username=user.username,
+            created_at=user.created_at,
+        )
+
     async def _issue_tokens(
         self, user: User, *, include_user: bool = False
-    ) -> TokenResponse:
+    ) -> TokenPair:
         access_token = create_access_token(data={"sub": str(user.id)})
         plain_refresh, hashed_refresh = create_refresh_token()
 
@@ -54,29 +63,28 @@ class AuthService:
         )
         await self.db.commit()
 
-        return TokenResponse(
+        return TokenPair(
             access_token=access_token,
             refresh_token=plain_refresh,
-            token_type="bearer",
-            user=UserResponse.model_validate(user) if include_user else None,
+            user=self._to_user_data(user) if include_user else None,
         )
 
-    async def register(self, user_data: UserCreate) -> TokenResponse:
-        if await self.users.get_by_email(user_data.email):
+    async def register(self, data: RegisterUserData) -> TokenPair:
+        if await self.users.get_by_email(data.email):
             raise DuplicateResourceError(
                 "Account with this email is already exists"
             )
 
-        if await self.users.get_by_username(user_data.username):
+        if await self.users.get_by_username(data.username):
             raise DuplicateResourceError(
                 "Account with this username is already exists"
             )
 
         user = self.users.add(
             User(
-                username=user_data.username,
-                email=user_data.email,
-                hashed_password=hash_password(user_data.password),
+                username=data.username,
+                email=data.email,
+                hashed_password=hash_password(data.password),
             )
         )
         await self.db.commit()
@@ -84,7 +92,7 @@ class AuthService:
 
         return await self._issue_tokens(user, include_user=True)
 
-    async def login(self, username: str, password: str) -> TokenResponse:
+    async def login(self, username: str, password: str) -> TokenPair:
         user = await self.users.get_by_username(username)
 
         if not user:
@@ -95,7 +103,7 @@ class AuthService:
 
         return await self._issue_tokens(user, include_user=True)
 
-    async def refresh(self, refresh_token: str) -> TokenResponse:
+    async def refresh(self, refresh_token: str) -> TokenPair:
         tokens = await self.refresh_tokens.list_active(only_valid=True)
         valid_token = next(
             (
@@ -117,16 +125,16 @@ class AuthService:
         self.refresh_tokens.revoke(valid_token)
         return await self._issue_tokens(user)
 
-    async def logout(self, refresh_token: str) -> dict[str, str]:
+    async def logout(self, refresh_token: str) -> None:
         for token in await self.refresh_tokens.list_active():
             if verify_refresh_token(refresh_token, token.token_hash):
                 self.refresh_tokens.revoke(token)
                 await self.db.commit()
-                return {"message": "Logged out successfully"}
+                return
 
         raise InvalidRefreshTokenError()
 
-    async def get_current_user(self, token: str) -> UserResponse:
+    async def get_current_user(self, token: str) -> UserData:
         payload = decode_token(token)
 
         if not payload:
@@ -137,4 +145,4 @@ class AuthService:
         if user is None:
             raise EntityNotFoundError("User not found.")
 
-        return UserResponse.model_validate(user)
+        return self._to_user_data(user)

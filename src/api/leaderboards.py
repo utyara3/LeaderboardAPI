@@ -1,8 +1,19 @@
+from collections.abc import Sequence
+
 from fastapi import APIRouter
 
 from src.api.dependencies import AuthDep, LBTopQueryDep, LeaderboardServiceDep
-from src.schemas.entry import EntryResponse, EntrySubmit
-from src.schemas.leaderboard import (
+from src.api.mappers import (
+    entry_data_sequence_to_response,
+    entry_data_to_response,
+    entry_submit_to_dto,
+    leaderboard_create_to_dto,
+    leaderboard_data_to_response,
+    leaderboard_page_to_response,
+    leaderboard_update_to_dto,
+)
+from src.api.schemas.entry import EntryResponse, EntrySubmit
+from src.api.schemas.leaderboard import (
     LeaderboardCreate,
     LeaderboardListResponse,
     LeaderboardResponse,
@@ -18,14 +29,10 @@ async def create_leaderboard_route(
     current_user: AuthDep,
     service: LeaderboardServiceDep,
 ) -> LeaderboardResponse:
-    return await service.create_leaderboard(
-        slug=lb_data.slug,
-        name=lb_data.name,
-        owner_id=current_user.id,
-        fields_schema=lb_data.fields_schema,
-        sort_field=lb_data.sort_field,
-        sort_order=lb_data.sort_order,
+    leaderboard = await service.create_leaderboard(
+        data=leaderboard_create_to_dto(lb_data), owner_id=current_user.id
     )
+    return leaderboard_data_to_response(leaderboard)
 
 
 @lb_router.get("/", response_model=LeaderboardListResponse)
@@ -34,16 +41,8 @@ async def get_all_leaderboards_route(
     limit: int = 10,
     offset: int = 0,
 ) -> LeaderboardListResponse:
-    leaderboards, total = await service.get_all_leaderboards(
-        limit=limit, offset=offset
-    )
-
-    return LeaderboardListResponse(
-        items=leaderboards,
-        total=total,
-        limit=limit,
-        offset=offset,
-    )
+    page = await service.get_all_leaderboards(limit=limit, offset=offset)
+    return leaderboard_page_to_response(page, limit=limit, offset=offset)
 
 
 @lb_router.put("/{slug}", response_model=LeaderboardResponse)
@@ -53,9 +52,12 @@ async def update_leaderboard_route(
     current_user: AuthDep,
     service: LeaderboardServiceDep,
 ) -> LeaderboardResponse:
-    return await service.update_leaderboard(
-        slug=slug, owner_id=current_user.id, update_data=update_data
+    leaderboard = await service.update_leaderboard(
+        slug=slug,
+        owner_id=current_user.id,
+        data=leaderboard_update_to_dto(update_data),
     )
+    return leaderboard_data_to_response(leaderboard)
 
 
 @lb_router.get("/{slug}", response_model=LeaderboardResponse)
@@ -63,7 +65,7 @@ async def get_leaderboard_by_slug(
     slug: str,
     service: LeaderboardServiceDep,
 ) -> LeaderboardResponse:
-    return await service.get_by_slug(slug)
+    return leaderboard_data_to_response(await service.get_by_slug(slug))
 
 
 @lb_router.post("/{slug}/submit", response_model=EntryResponse)
@@ -73,23 +75,21 @@ async def submit_record(
     current_user: AuthDep,
     service: LeaderboardServiceDep,
 ) -> EntryResponse:
-    return await service.submit_entry(
-        slug=slug,
-        player_id=entry_data.player_id,
-        values=entry_data.values,
+    entry = await service.submit_entry(
+        slug=slug, data=entry_submit_to_dto(entry_data)
     )
+    return entry_data_to_response(entry)
 
 
-@lb_router.get("/{slug}/top", response_model=list[EntryResponse])
+@lb_router.get("/{slug}/top", response_model=Sequence[EntryResponse])
 async def get_leaderboard_top(
     slug: str,
     query: LBTopQueryDep,
     service: LeaderboardServiceDep,
-) -> list[EntryResponse]:
+) -> Sequence[EntryResponse]:
     offset = (query.page - 1) * query.limit
-    return await service.get_top_entries(
-        slug=slug, limit=query.limit, offset=offset
-    )
+    entries = await service.get_top_entries(slug=slug, limit=query.limit, offset=offset)
+    return entry_data_sequence_to_response(entries)
 
 
 @lb_router.get("/{slug}/player/{player_id}", response_model=EntryResponse)
@@ -98,7 +98,9 @@ async def get_player_by_id(
     player_id: str,
     service: LeaderboardServiceDep,
 ) -> EntryResponse:
-    return await service.get_player_entry(slug=slug, player_id=player_id)
+    return entry_data_to_response(
+        await service.get_player_entry(slug=slug, player_id=player_id)
+    )
 
 
 @lb_router.delete("/{slug}")
@@ -106,5 +108,6 @@ async def delete_leaderboard_route(
     slug: str,
     current_user: AuthDep,
     service: LeaderboardServiceDep,
-) -> dict:
-    return {"status": await service.delete_leaderboard(slug, current_user.id)}
+) -> dict[str, bool]:
+    await service.delete_leaderboard(slug, current_user.id)
+    return {"status": True}
