@@ -71,20 +71,16 @@ class AuthService:
 
     async def register(self, data: RegisterUserData) -> TokenPair:
         if await self.users.get_by_email(data.email):
-            raise DuplicateResourceError(
-                "Account with this email is already exists"
-            )
+            raise DuplicateResourceError("Account with this email is already exists")
 
         if await self.users.get_by_username(data.username):
-            raise DuplicateResourceError(
-                "Account with this username is already exists"
-            )
+            raise DuplicateResourceError("Account with this username is already exists")
 
         user = self.users.add(
             User(
                 username=data.username,
                 email=data.email,
-                hashed_password=hash_password(data.password),
+                hashed_password=await hash_password(data.password),
             )
         )
         await self.db.commit()
@@ -98,7 +94,7 @@ class AuthService:
         if not user:
             raise InvalidCredentialsError()
 
-        if not verify_password(password, user.hashed_password):
+        if not await verify_password(password, user.hashed_password):
             raise InvalidPasswordError()
 
         return await self._issue_tokens(user, include_user=True)
