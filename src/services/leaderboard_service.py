@@ -22,6 +22,19 @@ from src.services.dto import (
     UpdateLeaderboardData,
 )
 
+NUMERIC_FIELD_TYPES = frozenset({"integer", "number"})
+
+
+def validate_sort_field(fields_schema: dict, sort_field: str) -> None:
+    """A sort field must exist in the schema and be numeric for ranking."""
+    field_schema = fields_schema.get(sort_field)
+    if not isinstance(field_schema, dict):
+        raise ValidationError(f"Sort field '{sort_field}' must be in fields_schema")
+    if field_schema.get("type") not in NUMERIC_FIELD_TYPES:
+        raise ValidationError(
+            f"Sort field '{sort_field}' must have a numeric type (integer or number)"
+        )
+
 
 def validate_values(values: dict, fields_schema: dict) -> None:
     for field_name, field_type in fields_schema.items():
@@ -91,10 +104,7 @@ class LeaderboardService:
     async def create_leaderboard(
         self, data: CreateLeaderboardData, owner_id: uuid.UUID
     ) -> LeaderboardData:
-        if data.sort_field not in data.fields_schema:
-            raise ValidationError(
-                f"Sort field '{data.sort_field}' must be in fields_schema"
-            )
+        validate_sort_field(data.fields_schema, data.sort_field)
 
         if await self.leaderboards.get_by_slug(data.slug):
             raise DuplicateResourceError("Slug is already exists.")
@@ -130,21 +140,19 @@ class LeaderboardService:
 
         if user_entry:
             current_score = user_entry.values.get(lb.sort_field)
-            new_score = values.get(lb.sort_field)
+            new_score = values[lb.sort_field]
 
-            if current_score is None or new_score is None:
-                raise ValidationError(
-                    f"No value was found in the '{lb.sort_field}' "
-                    + f"field of the {'user record' if current_score is None else 'new record'}",
-                )
+            # An old entry may lack the current sort field after the owner
+            # changed it. There is nothing to compare against in that case,
+            # so the new submission becomes the player's baseline.
+            if current_score is not None:
+                if lb.sort_order == "asc":
+                    if new_score >= current_score:
+                        return self._to_entry_data(user_entry)
 
-            if lb.sort_order == "asc":
-                if new_score >= current_score:
-                    return self._to_entry_data(user_entry)
-
-            else:
-                if new_score <= current_score:
-                    return self._to_entry_data(user_entry)
+                else:
+                    if new_score <= current_score:
+                        return self._to_entry_data(user_entry)
 
             user_entry.values = values
 
@@ -206,37 +214,23 @@ class LeaderboardService:
         self, slug: str, owner_id: uuid.UUID, data: UpdateLeaderboardData
     ) -> LeaderboardData:
         updates = {
-            field: value
-            for field, value in asdict(data).items()
-            if value is not None
+            field: value for field, value in asdict(data).items() if value is not None
         }
         lb = await self._get_leaderboard(slug, f"Leaderboard {slug} not found")
 
         if lb.owner_id != owner_id:
             raise ForbiddenError()
 
-        new_sort_field = updates.get("sort_field")
-        if new_sort_field is not None:
-            if new_sort_field not in lb.fields_schema:
-                raise ValidationError(
-                    f"sort_field '{new_sort_field}' must be in fields_schema"
-                )
+        # Validate the resulting configuration, not the old one: a single
+        # request may replace both the schema and the sort field at once.
+        effective_schema = updates.get("fields_schema")
+        if effective_schema is None:
+            effective_schema = lb.fields_schema
+        effective_sort_field = updates.get("sort_field")
+        if effective_sort_field is None:
+            effective_sort_field = lb.sort_field
 
-        new_fields_schema = updates.get("fields_schema")
-        if new_fields_schema is not None:
-            if lb.sort_field not in new_fields_schema:
-                raise ValidationError(
-                    f"fields_schema must contain current sort_field '{lb.sort_field}'"
-                )
-
-        if (
-            new_fields_schema is not None
-            and new_sort_field is not None
-            and new_sort_field not in new_fields_schema
-        ):
-            raise ValidationError(
-                f"new sort_field '{new_sort_field}' must be in new fields_schema"
-            )
+        validate_sort_field(effective_schema, effective_sort_field)
 
         for field, value in updates.items():
             setattr(lb, field, value)
