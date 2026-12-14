@@ -31,8 +31,8 @@ ERROR_STATUS_CODES: dict[type[AppError], int] = {
 
 def status_code_for(exc: AppError) -> int:
     for error_type in type(exc).__mro__:
-        if error_type in ERROR_STATUS_CODES:
-            return ERROR_STATUS_CODES[error_type]
+        if (code := ERROR_STATUS_CODES.get(error_type)) is not None:
+            return code
     return 500
 
 
