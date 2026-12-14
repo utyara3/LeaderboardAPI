@@ -15,10 +15,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if request.url.path.startswith(("/static", "/docs", "/openapi.json")):
             return await call_next(request)
 
-        client_id = request.client.host
+        client_id = request.client.host if request.client else "unknown"
 
         limit, window = self._get_limit_for_path(request.url.path, request.method)
-
         key = f"ratelimit:{client_id}:{request.method}:{request.url.path}"
 
         current = await self.redis.get(key)
@@ -33,8 +32,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             )
 
         async with self.redis.pipeline() as pipe:
-            await pipe.incr(key)
-            await pipe.expire(key, window)
+            pipe.incr(key)
+            pipe.expire(key, window)
             await pipe.execute()
 
         response = await call_next(request)
