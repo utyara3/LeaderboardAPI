@@ -30,3 +30,8 @@ dev = [
 [tool.ruff]
 exclude = ["alembic/versions"]
 
+[tool.ty.src]
+exclude = [
+  "alembic/versions",
+  "locustfile.py"
+]
